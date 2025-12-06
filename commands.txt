@@ -1,0 +1,11 @@
+deepspeed main.py --deepspeed_config ds_config.json \
+  --basepath meta-llama/Llama-3.1-8B-Instruct \
+  --trainpath /home/shreyas/Projects/EAGLE/dataset/sharegpt_train.jsonl \
+  --testpath /home/shreyas/Projects/EAGLE/dataset/sharegpt_train.jsonl \
+  --savedir ./checkpoints
+
+  meta-llama/Meta-Llama-3.1-8B-Instruct
+
+python allocation.py --outdir dataset --model_name meta-llama/Meta-Llama-3.1-8B-Instruct --dataset sharegpt
+
+25% 2:19:00-2:26:00
