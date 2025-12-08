@@ -23,7 +23,7 @@ train_config = {
     "p_w": 0.1,
     "v_w": 1.0,
     "head_w": 0.1,
-    "num_workers": 2,
+    "num_workers": 8,  # Increased from 2 for faster data loading
     "embeding": True,
     "act": "No",
     "data_noise": True,
@@ -47,6 +47,7 @@ import os
 import torch
 
 torch.backends.cuda.matmul.allow_tf32 = True
+torch.backends.cudnn.allow_tf32 = True
 from accelerate import Accelerator
 from accelerate.utils import set_seed
 
@@ -322,9 +323,12 @@ traindataset = CustomDataset(traindatapath, transform=aug)
 testdataset = CustomDataset(testdatapath)
 train_loader = DataLoader(traindataset, batch_size=train_config["bs"], shuffle=True,
                           collate_fn=DataCollatorWithPadding(), num_workers=train_config["num_workers"],
-                          pin_memory=True)
+                          pin_memory=True, persistent_workers=True if train_config["num_workers"] > 0 else False,
+                          prefetch_factor=4 if train_config["num_workers"] > 0 else None)
 test_loader = DataLoader(testdataset, batch_size=train_config["bs"], shuffle=False,
-                         collate_fn=DataCollatorWithPadding(), num_workers=train_config["num_workers"], pin_memory=True)
+                         collate_fn=DataCollatorWithPadding(), num_workers=train_config["num_workers"],
+                         pin_memory=True, persistent_workers=True if train_config["num_workers"] > 0 else False,
+                         prefetch_factor=4 if train_config["num_workers"] > 0 else None)
 
 if accelerator.is_main_process:
     if not os.path.exists(args.cpdir):
@@ -332,6 +336,18 @@ if accelerator.is_main_process:
 
 config = EConfig.from_pretrained(train_config["config_path"])
 model = Model(config, load_emb=True, path=args.basepath)
+
+# Try to compile model for faster training (PyTorch 2.0+)
+# NOTE: This may fail on very new GPUs (sm_121a) due to Triton/PTXAS compatibility
+try:
+    model = torch.compile(model, mode="reduce-overhead", disable_cudagraphs=True)
+    if accelerator.is_main_process:
+        print("✓ Model compiled with torch.compile() - expect 30-50% speedup after warmup")
+        print("  First few iterations will be slow (compilation overhead)")
+except Exception as e:
+    if accelerator.is_main_process:
+        print(f"✗ torch.compile() failed (expected on sm_121a GPUs): {e}")
+        print("  Continuing without compilation - performance will be slightly slower")
 
 criterion = nn.SmoothL1Loss(reduction="none")
 optimizer = optim.AdamW(model.parameters(), lr=train_config["lr"], betas=(train_config["b1"], train_config["b2"]))
@@ -393,7 +409,8 @@ for epoch in range(num_epochs + 1):
                 top_3acc[top_i] += topkacc[top_i]
             total += ct
             correct += cc
-        if accelerator.is_main_process and ct != 0:
+        # Log to wandb every 100 batches instead of every batch (reduces overhead)
+        if accelerator.is_main_process and ct != 0 and batch_idx % 100 == 0:
             logdict = {"epoch": epoch, "train/lr": optimizer.optimizer.param_groups[0]["lr"], "train/vloss": vloss.item(),
                        "train/ploss": ploss.item(), "train/loss": loss.item(), "train/acc": cc / ct}
             for id, i in enumerate(top_3acc):

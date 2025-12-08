@@ -1,20 +1,17 @@
-deepspeed main.py --deepspeed_config ds_config.json \
-  --basepath meta-llama/Llama-3.1-8B-Instruct \
-  --trainpath /home/shreyas/Projects/EAGLE/dataset/sharegpt_train.jsonl \
-  --testpath /home/shreyas/Projects/EAGLE/dataset/sharegpt_train.jsonl \
-  --savedir ./checkpoints
+# Install deepspeed (Not really needed on DGX Spark for smaller models)
+uv pip install torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cu130
+uv pip install deepspeed
+DS_BUILD_OPS=1 uv pip install deepspeed
+ds_report
 
-  meta-llama/Meta-Llama-3.1-8B-Instruct
+# Fix pxtas path for torch.compile
+export TRITON_PTXAS_PATH=/usr/local/cuda/bin/ptxas
 
+# Create Dataset
 python allocation.py --outdir dataset --model_name meta-llama/Meta-Llama-3.1-8B-Instruct --dataset sharegpt
 
 25% 2:19:00-2:26:00
 
 # Train EAGLE
-eagle/train/
-deepspeed main.py --deepspeed_config ds_config.json \
-  --basepath meta-llama/Llama-3.1-8B-Instruct \
-  --savedir ./checkpoints
-
 accelerate launch -m --mixed_precision=bf16 eagle.train.main --basepath meta-llama/Llama-3.1-8B-Instruct --tmpdir eagle/ge_data/dataset \
---cpdir /home/shreyas/Projects/EAGLE/checkpoints --configpath eagle/train/EAGLE-LLaMA3-Instruct-8B
+--cpdir /home/shreyas/Projects/EAGLE/checkpoints --configpath eagle/train/EAGLE-LLaMA3-Instruct-8B --bs 8
