@@ -9,3 +9,12 @@ deepspeed main.py --deepspeed_config ds_config.json \
 python allocation.py --outdir dataset --model_name meta-llama/Meta-Llama-3.1-8B-Instruct --dataset sharegpt
 
 25% 2:19:00-2:26:00
+
+# Train EAGLE
+eagle/train/
+deepspeed main.py --deepspeed_config ds_config.json \
+  --basepath meta-llama/Llama-3.1-8B-Instruct \
+  --savedir ./checkpoints
+
+accelerate launch -m --mixed_precision=bf16 eagle.train.main --basepath meta-llama/Llama-3.1-8B-Instruct --tmpdir eagle/ge_data/dataset \
+--cpdir /home/shreyas/Projects/EAGLE/checkpoints --configpath eagle/train/EAGLE-LLaMA3-Instruct-8B

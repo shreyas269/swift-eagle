@@ -67,27 +67,38 @@ from transformers import get_linear_schedule_with_warmup, AutoConfig
 if accelerator.is_main_process:
     import wandb
 
-    wandb.init(project="ess", entity="yuhui-li", config=train_config)
+    wandb.init(project="ess", entity="shreyas269_eagle_runs", config=train_config)
 
 baseconfig = AutoConfig.from_pretrained(args.basepath)
 
 head = torch.nn.Linear(baseconfig.hidden_size, baseconfig.vocab_size, bias=False)
 
+# Handle both local paths and HuggingFace model identifiers
+from huggingface_hub import snapshot_download
+import os.path as osp
+
+# If basepath is a HF identifier (contains '/'), download it first
+if '/' in args.basepath and not osp.exists(args.basepath):
+    print(f"Downloading model from HuggingFace: {args.basepath}")
+    local_model_path = snapshot_download(repo_id=args.basepath)
+else:
+    local_model_path = args.basepath
+
 try:
-    with open(os.path.join(args.basepath, "model.safetensors.index.json"), "r") as f:
+    with open(os.path.join(local_model_path, "model.safetensors.index.json"), "r") as f:
         index_json = json.loads(f.read())
         head_path = index_json["weight_map"]["lm_head.weight"]
-    with safe_open(os.path.join(args.basepath, head_path),
+    with safe_open(os.path.join(local_model_path, head_path),
                    framework="pt",
                    device="cpu") as f:
         tensor_slice = f.get_slice("lm_head.weight")
         vocab_size, hidden_dim = tensor_slice.get_shape()
         tensor = tensor_slice[:, :hidden_dim].float()
 except:
-    with open(os.path.join(args.basepath, "pytorch_model.bin.index.json"), "r") as f:
+    with open(os.path.join(local_model_path, "pytorch_model.bin.index.json"), "r") as f:
         index_json = json.loads(f.read())
         head_path = index_json["weight_map"]["lm_head.weight"]
-    weights = torch.load(os.path.join(args.basepath, head_path))
+    weights = torch.load(os.path.join(local_model_path, head_path))
     tensor = weights["lm_head.weight"].float()
 
 head.weight.data = tensor
@@ -143,7 +154,8 @@ class CustomDataset(Dataset):
         # try:
         data = torch.load(self.data[index])
         new_data = {}
-        hidden_state = data['hidden_state'][:train_config["max_len"]][None, :]
+        # Data format: hidden_state is [1, seq_len, hidden_dim], input_ids/loss_mask are [seq_len]
+        hidden_state = data['hidden_state'][:, :train_config["max_len"], :]
         input_ids = data['input_ids'][:train_config["max_len"]][None, :]
         loss_mask = data["loss_mask"][:train_config["max_len"]][None, :]
 

@@ -165,3 +165,6 @@ datasets/
 *.ckpt
 eagle/ge_data/dataset/
 eagle/ge_data/datasets/
+
+# Weights & Biases
+wandb/
